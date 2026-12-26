@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#101820">
+<meta name="description" content="MOTO RACER — jogo de corrida de motos gratuito.">
+<link rel="manifest" href="manifest.json">
+<title>MOTO RACER</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101820;color:white;font-family:Arial,sans-serif;text-align:center}
+header{padding:10px;font-weight:900;font-size:24px;letter-spacing:2px;color:#ff3434}
+canvas{display:block;width:100%;max-width:720px;margin:auto;background:#263b31;touch-action:none}
+.hud{display:flex;justify-content:space-around;padding:8px;font-weight:bold;background:#18232d}
+.controls{display:flex;gap:8px;justify-content:center;padding:12px;max-width:720px;margin:auto}
+button{border:0;border-radius:12px;color:white;font-size:18px;font-weight:bold;padding:16px 12px;background:#34495e;flex:1;touch-action:none}
+#gas{background:#168447}#brake{background:#a52a2a}#start{background:#e64a19;max-width:260px;margin:12px auto}
+#sound{display:block;max-width:260px;margin:4px auto;background:#46566a}small{color:#bdc7d1}
+</style>
+</head>
+<body>
+<header>MOTO RACER</header>
+<div class="hud"><span>VELOCIDADE<br><b id="speed">0</b> km/h</span><span>DISTÂNCIA<br><b id="distance">0</b> m</span></div>
+<canvas id="game" width="720" height="460"></canvas>
+<button id="start">INICIAR CORRIDA</button>
+<button id="sound">🔊 SOM: LIGADO</button>
+<div class="controls"><button id="left">◀</button><button id="brake">FREIO</button><button id="clutch">EMBREAGEM</button><button id="gas">ACELERAR</button><button id="right">▶</button></div><div class="controls"><button id="down">－ MARCHA</button><button id="up">＋ MARCHA</button></div>
+<div class="hud"><span>MARCHA<br><b id="gear">1</b></span><span id="gearMsg">Pise na embreagem para trocar</span></div><small>Segure a embreagem e use + / − para trocar de marcha. Desvie dos carros!</small>
+<script>
+const c=document.querySelector('#game'),ctx=c.getContext('2d'),$=id=>document.getElementById(id);
+let active=false,speed=0,x=0,dist=0,traffic=[],tick=0,keys={},gear=1,clutch=false;
+let audioCtx=null,osc=null,osc2=null,filter=null,gain=null,gain2=null,soundOn=true;
+function startAudio(){
+ if(!soundOn)return;
+ const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+ if(!audioCtx){
+  audioCtx=new AC();osc=audioCtx.createOscillator();osc2=audioCtx.createOscillator();
+  filter=audioCtx.createBiquadFilter();gain=audioCtx.createGain();gain2=audioCtx.createGain();
+  osc.type='sawtooth';osc.frequency.value=45;filter.type='lowpass';filter.frequency.value=180;
+  gain.gain.value=0;osc2.type='triangle';osc2.frequency.value=22;gain2.gain.value=0;
+  osc.connect(filter);filter.connect(gain);gain.connect(audioCtx.destination);
+  osc2.connect(gain2);gain2.connect(audioCtx.destination);osc.start();osc2.start();
+ }
+ if(audioCtx.state==='suspended')audioCtx.resume();
+}
+function updateSound(){
+ if(!audioCtx)return;const t=audioCtx.currentTime;
+ gain.gain.setTargetAtTime(soundOn&&active?(0.015+speed/210*0.05):0,t,0.12);
+ osc.frequency.setTargetAtTime(42+speed*0.8+(keys.gas?18:0),t,0.09);
+ filter.frequency.setTargetAtTime(150+speed*4,t,0.12);
+ osc2.frequency.setTargetAtTime(21+speed*0.4,t,0.1);
+ gain2.gain.setTargetAtTime(soundOn&&active?(0.01+speed/210*0.02):0,t,0.12);
+}
+$('sound').onclick=()=>{soundOn=!soundOn;$('sound').textContent=soundOn?'🔊 SOM: LIGADO':'🔇 SOM: DESLIGADO';if(soundOn)startAudio();updateSound()};
+function draw(){
+ const w=720,h=460;let sky=ctx.createLinearGradient(0,0,0,220);sky.addColorStop(0,'#527eaa');sky.addColorStop(1,'#f2a46b');ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);
+ ctx.fillStyle='#31513a';ctx.fillRect(0,190,w,270);
+ for(let i=0;i<14;i++){let px=(i*83+tick*.5)%780-30;ctx.fillStyle='#1c3b2b';ctx.beginPath();ctx.arc(px,190,30,0,7);ctx.fill()}
+ ctx.fillStyle='#50545a';ctx.beginPath();ctx.moveTo(165,460);ctx.lineTo(295,190);ctx.lineTo(425,190);ctx.lineTo(555,460);ctx.fill();
+ ctx.strokeStyle='#eee';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(165,460);ctx.lineTo(295,190);ctx.moveTo(555,460);ctx.lineTo(425,190);ctx.stroke();
+ for(let i=0;i<12;i++){let t=(i/12+(tick%100)/100)%1,y=190+t*t*270;ctx.fillStyle='white';ctx.fillRect(360-t*100/2,y,Math.max(2,t*6),Math.max(4,t*18))}
+ traffic.forEach(o=>{let z=18+o.y/10,xx=360+o.lane*112;ctx.fillStyle=o.color;ctx.fillRect(xx-z/2,o.y-z,z,z*1.5);ctx.fillStyle='#111';ctx.fillRect(xx-z/2,o.y+z*.3,z,z*.3)});
+ ctx.save();ctx.translate(360+x*95,380);ctx.fillStyle='#111';ctx.beginPath();ctx.ellipse(0,0,17,34,0,0,7);ctx.fill();ctx.fillStyle='#d92525';ctx.beginPath();ctx.moveTo(-18,18);ctx.lineTo(-13,-28);ctx.lineTo(0,-45);ctx.lineTo(13,-28);ctx.lineTo(18,18);ctx.fill();ctx.fillStyle='#ddd';ctx.fillRect(-5,-37,10,7);ctx.restore();
+}
+function setGear(delta){
+ if(!clutch){$('gearMsg').textContent='Pise na EMBREAGEM para trocar!';return;}
+ gear=Math.max(1,Math.min(5,gear+delta));
+ $('gear').textContent=gear;
+ $('gearMsg').textContent='Marcha '+gear;
+}
+function step(){
+ if(!active)return;
+ const limits=[0,45,80,120,160,210],pull=[0,1.35,1.05,.82,.62,.48];
+ if(keys.gas&&!clutch)speed=Math.min(limits[gear],speed+pull[gear]);
+ else speed=Math.max(0,speed-(keys.brake?2.2:.25));
+ if(clutch)speed=Math.max(0,speed-.45);
+ if(keys.brake)speed=Math.max(0,speed-2.2);
+ if(keys.left)x=Math.max(-1.5,x-.04);if(keys.right)x=Math.min(1.5,x+.04);
+ dist+=speed/360;tick+=speed/20;
+ if(Math.random()<.018+speed/18000)traffic.push({y:190,lane:Math.floor(Math.random()*3)-1,color:['#2873ba','#e2e0d8','#d34b2f'][Math.floor(Math.random()*3)]});
+ traffic.forEach(o=>o.y+=2+speed/55);traffic=traffic.filter(o=>o.y<500);
+ for(const o of traffic){if(o.y>345&&o.y<415&&Math.abs(o.lane-x)<.45){active=false;$('start').textContent='TENTAR NOVAMENTE';break}}
+ $('speed').textContent=Math.round(speed);$('distance').textContent=Math.floor(dist);updateSound();draw();if(active)requestAnimationFrame(step);
+}
+$('start').onclick=()=>{startAudio();traffic=[];speed=0;x=0;dist=0;tick=0;gear=1;clutch=false;$('gear').textContent=gear;$('gearMsg').textContent='Pise na embreagem para trocar';active=true;$('start').textContent='CORRIDA EM ANDAMENTO';step()};
+$('clutch').onpointerdown=e=>{e.preventDefault();clutch=true;$('clutch').style.background='#168447'};
+['pointerup','pointerleave','pointercancel'].forEach(ev=>$('clutch').addEventListener(ev,()=>{clutch=false;$('clutch').style.background='#34495e'}));
+$('up').onclick=()=>setGear(1);$('down').onclick=()=>setGear(-1);
+[['left','left'],['right','right'],['gas','gas'],['brake','brake']].forEach(([id,k])=>{let b=$(id);b.onpointerdown=e=>{e.preventDefault();keys[k]=true};['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+addEventListener('keydown',e=>{let m={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'gas',ArrowDown:'brake'};if(m[e.key])keys[m[e.key]]=true});
+addEventListener('keyup',e=>{let m={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'gas',ArrowDown:'brake'};if(m[e.key])keys[m[e.key]]=false});
+draw();if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+</script>
+</body></html>
